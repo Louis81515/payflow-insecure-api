@@ -17,14 +17,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # Indispensable pour comparer les commits et analyser l'historique
 
       - name: TruffleHog OSS Scan
-        uses: trufflesecurity/trufflehog@main
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1 (au lieu de @main : référence mutable)
         with:
           # --only-verified : ne remonte que les secrets dont la validité a été confirmée auprès du fournisseur.
           # --fail est déjà ajouté par l'action (le job échoue en code 183 si un secret vérifié est trouvé) :
           # le répéter ici fait planter TruffleHog ("flag 'fail' cannot be repeated").
+          version: "3.100.1" # Image Docker de TruffleHog figée (par défaut : latest)
           extra_args: --only-verified
