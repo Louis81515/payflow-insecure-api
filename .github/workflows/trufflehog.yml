@@ -1,0 +1,30 @@
+name: DevSecOps - TruffleHog Secret Scan
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch: # Lancement manuel = scan de TOUT l'historique
+
+permissions:
+  contents: read
+
+jobs:
+  trufflehog:
+    name: Scan Verified Secrets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Indispensable pour comparer les commits et analyser l'historique
+
+      - name: TruffleHog OSS Scan
+        uses: trufflesecurity/trufflehog@main
+        with:
+          # --only-verified : ne remonte que les secrets dont la validité a été confirmée auprès du fournisseur.
+          # --fail est déjà ajouté par l'action (le job échoue en code 183 si un secret vérifié est trouvé) :
+          # le répéter ici fait planter TruffleHog ("flag 'fail' cannot be repeated").
+          extra_args: --only-verified
