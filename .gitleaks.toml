@@ -1,0 +1,14 @@
+title = "PayFlow - configuration Gitleaks"
+
+# Garde toutes les règles par défaut de Gitleaks.
+# Sans cette ligne, ce fichier remplacerait les règles par défaut et plus rien ne serait détecté.
+[extend]
+useDefault = true
+
+# Exception unique : la clé Stripe factice des tests unitaires.
+# condition = "AND" : ignorée seulement si c'est CETTE valeur ET dans CE fichier.
+[allowlist]
+description = "Clé factice de test_mock_webhook_hmac_helper (tests/test_api.py), aucune valeur réelle"
+condition = "AND"
+paths = ['''^tests/test_api\.py$''']
+regexes = ['''^sk_test_51PayFlowUnitTestMockKey0+$''']
