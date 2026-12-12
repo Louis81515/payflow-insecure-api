@@ -1,0 +1,16 @@
+.git/
+.github/
+.env
+.env.*
+infra/
+tests/
+triage/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.md
+Dockerfile
+requirements.in
