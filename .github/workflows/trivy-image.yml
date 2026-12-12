@@ -1,0 +1,85 @@
+name: DevSecOps - Trivy Container Image Scan
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  security-events: write # Permet d'importer les alertes SARIF dans GitHub Security
+jobs:
+  trivy-image:
+    name: Build & Scan Docker Image
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_REF: payflow-insecure-api:${{ github.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build Docker image
+        run: docker build -t "$IMAGE_REF" .
+      # Preuves du durcissement, visibles dans les logs (utiles pour DECISIONS.md et la démo).
+      # Étape purement informative : le blocage se fait dans la dernière étape.
+      - name: Hardening evidence (taille, UID, outils présents)
+        run: |
+          docker image ls "$IMAGE_REF" --format 'Taille de l image : {{.Size}}'
+          echo "Utilisateur : '$(docker image inspect "$IMAGE_REF" --format '{{.Config.User}}')' (vide = root)"
+          # Docker renvoie 126/127 quand l'exécutable n'existe pas dans l'image
+          for tool in sh bash curl wget nc vim; do
+            rc=0
+            docker run --rm --network none --entrypoint "$tool" "$IMAGE_REF" --version >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then echo "absent  : $tool"; else echo "PRÉSENT : $tool"; fi
+          done
+      - name: Smoke test (l'API démarre et répond)
+        run: |
+          docker run -d --name payflow -p 8000:8000 "$IMAGE_REF"
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then docker rm -f payflow; exit 0; fi
+            sleep 1
+          done
+          docker logs payflow
+          exit 1
+      # Action épinglée sur un SHA (incident supply chain trivy-action de mars 2026)
+      - name: Trivy SARIF report (HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: ${{ env.IMAGE_REF }}
+          format: "sarif"
+          output: "trivy-image-results.sarif"
+          severity: "HIGH,CRITICAL"
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Upload Trivy SARIF report to GitHub Security
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always()
+        with:
+          sarif_file: "trivy-image-results.sarif"
+          category: trivy-image
+      - name: Trivy Quality Gate (HIGH,CRITICAL corrigeables)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: ${{ env.IMAGE_REF }}
+          format: "table"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: true # Ne bloque pas sur les CVE de l'OS sans correctif publié
+          exit-code: "1"
+          skip-setup-trivy: true
+      # Garde-fou final : l'image ne doit contenir ni shell ni outil d'attaque, ni tourner en root.
+      - name: Hardening gate (non-root, sans shell ni outils)
+        run: |
+          user="$(docker image inspect "$IMAGE_REF" --format '{{.Config.User}}')"
+          if [ -z "$user" ] || [ "${user%%:*}" = "0" ] || [ "${user%%:*}" = "root" ]; then
+            echo "::error::L'image tourne en root"; exit 1
+          fi
+          for tool in sh bash curl wget nc vim; do
+            rc=0
+            docker run --rm --network none --entrypoint "$tool" "$IMAGE_REF" --version >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -ne 126 ] && [ "$rc" -ne 127 ]; then
+              echo "::error::$tool est présent dans l'image"; exit 1
+            fi
+          done
+          echo "OK : utilisateur $user, aucun shell ni outil d'attaque"
