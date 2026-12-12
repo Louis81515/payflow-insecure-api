@@ -1,0 +1,14 @@
+# Dépendances DIRECTES de PayFlow, celles que l'on choisit (versions corrigées).
+# requirements.txt est GÉNÉRÉ à partir de ce fichier :
+#     pip install pip-tools && pip-compile requirements.in
+# Il fige aussi toutes les dépendances TRANSITIVES (ex. starlette, tirée par fastapi),
+# sinon Trivy ne les voit pas : il ne lit que les paquets listés dans requirements.txt.
+fastapi==0.167.0
+uvicorn==0.56.0
+jinja2==3.1.6
+requests==2.34.2
+urllib3==2.8.0
+PyYAML==6.0.4
+python-multipart==0.0.34
+httpx==0.29.0
+pytest==9.2.0
