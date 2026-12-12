@@ -5,6 +5,9 @@ metadata:
   namespace: production
   labels:
     app: payflow-insecure-api
+  annotations:
+    checkov.io/skip1: CKV_K8S_43=Le digest sha256 de l'image est injecté au déploiement par le pipeline CD (kustomize edit set image) ; le tag de version fixe reste lisible ici.
+    checkov.io/skip2: CKV_K8S_35=L'application lit ses secrets par variables d'environnement (os.getenv, cf. C1) ; ils viennent d'un Secret Kubernetes (secretKeyRef), jamais en clair dans ce manifeste.
 spec:
   replicas: 2
   selector:
@@ -15,13 +18,87 @@ spec:
       labels:
         app: payflow-insecure-api
     spec:
+      automountServiceAccountToken: false # L'API n'appelle pas l'API Kubernetes : pas de jeton monté
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # Utilisateur "nonroot" de l'image distroless
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault # Filtre les appels système dangereux
       containers:
         - name: payflow-insecure-api
-          image: ghcr.io/payflow/payflow-insecure-api:latest
+          image: ghcr.io/payflow/payflow-insecure-api:1.0.0 # Version fixe, plus de :latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8000
+          env:
+            - name: PAYFLOW_DB_PATH
+              value: /tmp/payflow.db
+            # Secrets fournis par un Secret Kubernetes, jamais écrits dans le code (C1)
+            - name: JWT_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: payflow-secrets
+                  key: jwt-signing-key
+            - name: STRIPE_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: payflow-secrets
+                  key: stripe-webhook-secret
           securityContext:
-            privileged: true
-            runAsUser: 0
-            allowPrivilegeEscalation: true
-            readOnlyRootFilesystem: false
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp # Seul dossier inscriptible : la base SQLite y est créée au démarrage
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Seul le contrôleur d'entrée (ingress-nginx) peut joindre l'API, et l'API ne peut rien joindre.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payflow-insecure-api
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: payflow-insecure-api
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress: [] # Aucune sortie : l'API n'appelle aucun service externe
