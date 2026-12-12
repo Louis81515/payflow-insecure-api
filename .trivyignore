@@ -1,0 +1,15 @@
+# .trivyignore — Exceptions SCA documentées (gouvernance AppSec PayFlow)
+#
+# Règle : une ligne = une CVE ignorée, TOUJOURS avec :
+#   - une justification technique (pourquoi elle n'est pas atteignable / pas exploitable),
+#   - une date d'expiration (syntaxe Trivy "exp:AAAA-MM-JJ") : passée cette date,
+#     Trivy la signale de nouveau et l'exception doit être revue,
+#   - le nom du relecteur.
+#
+# Format :
+#   # CVE-AAAA-NNNNN (paquet x.y.z) : justification
+#   # Revue par : <nom> — le <date>
+#   CVE-AAAA-NNNNN exp:AAAA-MM-JJ
+#
+# État au moment du rendu : aucune exception active. Toutes les failles HIGH/CRITICAL
+# corrigeables ont été supprimées par mise à jour (voir requirements.in).

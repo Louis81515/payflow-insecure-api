@@ -1,0 +1,79 @@
+name: DevSecOps - Trivy SCA Dependency Scan
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write # Permet d'importer les alertes SARIF dans GitHub Security
+
+jobs:
+  trivy-fs:
+    name: Trivy SCA Quality Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Action épinglée sur un SHA et non sur @master : en mars 2026, 76 des 77 tags de
+      # trivy-action ont été réécrits vers un voleur d'identifiants (CVE-2026-33634).
+
+      # 1) Rapport COMPLET (toutes sévérités, même sans correctif) pour le moteur de triage (C6).
+      - name: Trivy full JSON report (triage C6)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln"
+          format: "json"
+          output: "trivy-fs-report.json"
+          exit-code: "0"
+
+      # 2) Rapport SARIF limité à ce que la Quality Gate bloque, pour l'onglet Security.
+      - name: Trivy SARIF report (HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln"
+          format: "sarif"
+          output: "trivy-fs-results.sarif"
+          severity: "HIGH,CRITICAL"
+          limit-severities-for-sarif: true # Sans cette option, l'action ignore "severity" en SARIF
+          ignore-unfixed: true
+          exit-code: "0"
+          skip-setup-trivy: true # Trivy est déjà installé par l'étape précédente
+
+      - name: Upload Trivy SARIF report to GitHub Security
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always()
+        with:
+          sarif_file: "trivy-fs-results.sarif"
+          category: trivy-fs
+
+      - name: Upload Trivy reports as artifact (JSON + SARIF)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: trivy-fs-reports
+          path: |
+            trivy-fs-report.json
+            trivy-fs-results.sarif
+
+      # 3) Quality Gate bloquante : échoue s'il reste une faille HIGH/CRITICAL corrigeable.
+      - name: Trivy Quality Gate (HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln"
+          format: "table" # Affiche la liste des CVE dans les logs du job
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: true # Ne bloque pas s'il n'existe aucune version corrigée
+          exit-code: "1" # Fait échouer le job (et la PR) si une faille bloquante est détectée
+          skip-setup-trivy: true
